@@ -152,6 +152,38 @@ it('finds changed files with names that git quotes', async () => {
   `)
 })
 
+it('runs all tests when a relative forceRerunTriggers file changes in git', async () => {
+  const { root, editFile } = useTmpFS({
+    'vitest.config.js': { test: { forceRerunTriggers: ['config/*.json'] } },
+    'config/app.json': '{"v": 1}\n',
+    'a.test.js': `import { test } from 'vitest'\ntest('a', () => {})`,
+    'b.test.js': `import { test } from 'vitest'\ntest('b', () => {})`,
+  })
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: root, stdio: 'ignore' })
+
+  git('init')
+  git('config', 'user.name', 'vitest')
+  git('config', 'user.email', 'vitest@test')
+  git('config', 'commit.gpgsign', 'false')
+  git('add', '-A')
+  git('commit', '-m', 'base')
+  editFile('config/app.json', () => '{"v": 2}\n')
+
+  const { stderr, testTree } = await runVitest({ changed: true, root })
+
+  expect(stderr).toBe('')
+  expect(testTree()).toMatchInlineSnapshot(`
+    {
+      "a.test.js": {
+        "a": "passed",
+      },
+      "b.test.js": {
+        "b": "passed",
+      },
+    }
+  `)
+})
+
 // Fixes #4674
 it.skipIf(process.env.ECOSYSTEM_CI)(
   'related correctly runs only related tests inside a workspace',

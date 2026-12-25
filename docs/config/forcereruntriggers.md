@@ -8,7 +8,7 @@ outline: deep
 - **Type:** `string[]`
 - **Default:** `['**/package.json', '**/vitest.config.*', '**/vite.config.*']`
 
-Glob pattern of file paths that will trigger the whole suite rerun. When paired with the `--changed` argument will run the whole test suite if the trigger is found in the git diff.
+Glob pattern of file paths that will trigger the whole suite rerun. Relative patterns are resolved against the project [`root`](/config/root). When paired with the `--changed` argument will run the whole test suite if the trigger is found in the git diff.
 
 Useful if you are testing calling CLI commands, because Vite cannot construct a module graph:
 

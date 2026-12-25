@@ -115,6 +115,63 @@ export default {
   await vitest.waitForStdout('2 passed')
 })
 
+test('editing relative force rerun trigger reruns all tests', async () => {
+  const { vitest, fs } = await testUtils.runInlineTests(
+    {
+      ...baseFixture,
+      'config/settings.json': '{"a": 1}\n',
+      'vitest.config.ts': {
+        test: {
+          forceRerunTriggers: ['config/*.json'],
+        },
+      },
+    },
+    { watch: true },
+  )
+
+  await vitest.waitForStdout('Waiting for file changes...')
+  vitest.resetOutput()
+
+  fs.editFile('config/settings.json', () => '{"a": 2}\n')
+
+  await vitest.waitForStdout('RERUN  ../config/settings.json')
+  await vitest.waitForStdout('example.test.ts')
+  await vitest.waitForStdout('math.test.ts')
+  await vitest.waitForStdout('2 passed')
+})
+
+test('editing relative force rerun trigger outside root reruns all tests', async () => {
+  const fs = testUtils.useTmpFS(
+    {
+      'shared/trigger.json': '{"a": 1}\n',
+      'app/vitest.config.ts': {
+        test: {
+          forceRerunTriggers: ['../shared/*.json'],
+        },
+      },
+      'app/math.ts': mathTs,
+      'app/math.test.ts': mathTestTs,
+      'app/example.ts': exampleTs,
+      'app/example.test.ts': exampleTestTs,
+    },
+    false,
+  )
+  const { vitest } = await testUtils.runVitest({
+    root: resolve(fs.root, 'app'),
+    watch: true,
+  })
+
+  await vitest.waitForStdout('Waiting for file changes...')
+  vitest.resetOutput()
+
+  fs.editFile('shared/trigger.json', () => '{"a": 2}\n')
+
+  await vitest.waitForStdout('RERUN  ../../../shared/trigger.json')
+  await vitest.waitForStdout('example.test.ts')
+  await vitest.waitForStdout('math.test.ts')
+  await vitest.waitForStdout('2 passed')
+})
+
 test('editing test file triggers re-run', async () => {
   const { vitest, fs } = await testUtils.runInlineTests(baseFixture, { watch: true })
 

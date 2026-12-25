@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { normalize } from 'node:path'
 import { noop, slash } from '@vitest/utils/helpers'
 import { resolve } from 'pathe'
-import pm from 'picomatch'
+import { createForceRerunMatcher, resolveForceRerunWatchPaths } from './force-rerun'
 
 type EventName = 'add' | 'addDir' | 'change' | 'unlink' | 'unlinkDir'
 
@@ -32,6 +32,11 @@ export class VitestWatcher {
 
   private readonly _onRerun: ((file: string) => void)[] = []
   private trackers: EventTrackers = new Map()
+  private forceRerunMatcher?: {
+    triggers: string[]
+    root: string
+    match: (file: string) => boolean
+  }
 
   constructor(private vitest: Vitest) {}
 
@@ -54,8 +59,12 @@ export class VitestWatcher {
   public registerWatcher(): this {
     const watcher = this.vitest.vite.watcher
 
-    if (this.vitest.config.forceRerunTriggers.length) {
-      watcher.add(this.vitest.config.forceRerunTriggers)
+    const forceRerunWatchPaths = resolveForceRerunWatchPaths(
+      this.vitest.config.forceRerunTriggers,
+      this.vitest.config.root,
+    )
+    if (forceRerunWatchPaths.length) {
+      watcher.add(forceRerunWatchPaths)
     }
     const projectFiles = this.vitest.projects.flatMap(getProjectWatchedFiles)
     if (projectFiles.length) {
@@ -70,6 +79,7 @@ export class VitestWatcher {
       watcher.off('change', this.onFileChange)
       watcher.off('unlink', this.onFileDelete)
       watcher.off('add', this.onFileCreate)
+      this.forceRerunMatcher = undefined
       this.unregisterWatcher = noop
     }
     return this
@@ -180,6 +190,28 @@ export class VitestWatcher {
     return isProjectFile
   }
 
+  private isForceRerunTrigger(filepath: string): boolean {
+    const { forceRerunTriggers, root } = this.vitest.config
+    if (!forceRerunTriggers.length) {
+      return false
+    }
+    let cached = this.forceRerunMatcher
+    if (
+      !cached ||
+      cached.root !== root ||
+      cached.triggers.length !== forceRerunTriggers.length ||
+      cached.triggers.some((trigger, i) => trigger !== forceRerunTriggers[i])
+    ) {
+      cached = {
+        triggers: [...forceRerunTriggers],
+        root,
+        match: createForceRerunMatcher(forceRerunTriggers, root),
+      }
+      this.forceRerunMatcher = cached
+    }
+    return cached.match(filepath)
+  }
+
   /**
    * @returns A value indicating whether rerun is needed (changedTests was mutated)
    */
@@ -188,7 +220,7 @@ export class VitestWatcher {
       return false
     }
 
-    if (pm.isMatch(filepath, this.vitest.config.forceRerunTriggers, { dot: true })) {
+    if (this.isForceRerunTrigger(filepath)) {
       this.vitest.state.getFilepaths().forEach((file) => this.changedTests.add(file))
       return true
     }

@@ -1,8 +1,9 @@
 import type { TestModule } from 'vitest/node'
+import { realpathSync, symlinkSync } from 'node:fs'
 import { resolve } from 'pathe'
 import { describe, expect, onTestFinished, test } from 'vitest'
 import { createVitest } from 'vitest/node'
-import { runInlineTests, runVitest, useFS } from '#test-utils'
+import { runInlineTests, runVitest, useFS, useTmpFS } from '#test-utils'
 
 function testFile(name: string, imports = '') {
   return `
@@ -590,6 +591,85 @@ test('a force rerun trigger inside a dot folder runs every test', async () => {
     'b.test.js': testFile('b'),
   })
   const { stderr, testTree } = await runVitest({ root, related: ['trigger.js'] })
+
+  expect(stderr).toBe('')
+  expect(testTree()).toMatchInlineSnapshot(`
+    {
+      "a.test.js": {
+        "a": "passed",
+      },
+      "b.test.js": {
+        "b": "passed",
+      },
+    }
+  `)
+})
+
+test.each([
+  ['relative path', 'pnpm-lock.yaml', 'pnpm-lock.yaml'],
+  ['./ relative path', './dist/index.js', 'dist/index.js'],
+  ['relative glob', 'config/*.json', 'config/settings.json'],
+])('a %s force rerun trigger runs every test', async (_, trigger, changedFile) => {
+  const { stderr, testTree } = await runInlineTests(
+    {
+      'vitest.config.js': { test: { forceRerunTriggers: [trigger] } },
+      [changedFile]: 'export {}',
+      'a.test.js': testFile('a'),
+      'b.test.js': testFile('b'),
+    },
+    { related: [changedFile] },
+  )
+
+  expect(stderr).toBe('')
+  expect(testTree()).toMatchInlineSnapshot(`
+    {
+      "a.test.js": {
+        "a": "passed",
+      },
+      "b.test.js": {
+        "b": "passed",
+      },
+    }
+  `)
+})
+
+test('a relative force rerun trigger does not match files outside root', async () => {
+  const { root } = useTmpFS(
+    {
+      'app/vitest.config.js': { test: { forceRerunTriggers: ['pnpm-lock.yaml'] } },
+      'app/a.test.js': testFile('a'),
+      'pnpm-lock.yaml': 'lockfileVersion: 9',
+    },
+    false,
+  )
+
+  const { testTree } = await runVitest({
+    root: resolve(root, 'app'),
+    related: [resolve(root, 'pnpm-lock.yaml')],
+  })
+
+  expect(testTree()).toMatchInlineSnapshot(`{}`)
+})
+
+test('a relative force rerun trigger matches when related path goes through a symlink', async () => {
+  const { root } = useTmpFS(
+    {
+      'real/vitest.config.js': { test: { forceRerunTriggers: ['config/*.json'] } },
+      'real/config/app.json': '{}',
+      'real/a.test.js': testFile('a'),
+      'real/b.test.js': testFile('b'),
+    },
+    false,
+  )
+  const realRoot = resolve(realpathSync(root), 'real')
+  const symlinkRoot = resolve(root, 'linked')
+  symlinkSync(realRoot, symlinkRoot, 'junction')
+
+  // Vite resolves `root` to `realRoot`, while an absolute `related` path via `symlinkRoot` keeps its symlink prefix
+  const { stderr, testTree } = await runVitest({
+    root: symlinkRoot,
+    related: [resolve(symlinkRoot, 'config/app.json')],
+  })
 
   expect(stderr).toBe('')
   expect(testTree()).toMatchInlineSnapshot(`

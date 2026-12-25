@@ -1,9 +1,9 @@
 import type { Vitest } from './core'
 import type { TestSpecification } from './test-specification'
 import { relative, resolve } from 'pathe'
-import pm from 'picomatch'
 import { groupFilters, parseFilter } from './cli/filter'
 import { IncludeTaskLocationDisabledError, LocationFilterFileNotFoundError } from './errors'
+import { createForceRerunMatcher } from './force-rerun'
 import { createModulesResolver } from './modules-resolver'
 import { MtimeVCSProvider } from './vcs/mtime'
 
@@ -146,7 +146,9 @@ export class VitestSpecifications {
     }
 
     const forceRerunTriggers = this.vitest.config.forceRerunTriggers
-    const matcher = forceRerunTriggers.length ? pm(forceRerunTriggers, { dot: true }) : undefined
+    const matcher = forceRerunTriggers.length
+      ? createForceRerunMatcher(forceRerunTriggers, this.vitest.config.root)
+      : undefined
     if (matcher && related.some((file) => matcher(file))) {
       return specs
     }
